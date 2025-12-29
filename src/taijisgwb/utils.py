@@ -1,5 +1,5 @@
 import numpy as np
-from .constants import PI, HUBBLE0
+from .constants import PI, TWOPI, HUBBLE0
 
 def calc_sphere_frame(theta, phi):
     """Calculate vector frame on unitsphere.
@@ -63,3 +63,39 @@ def psd_from_omega(f, omega):
 def omega_from_psd(f, psd):
     """ Convert PSD to omega."""
     return 2 * PI**2 * f**3 / 3 / HUBBLE0**2 * psd
+
+def cartesian_to_spherical(x, y, z):
+    """Transform cartesian to spherical coordinates.
+    """
+    x = np.asarray(x)
+    y = np.asarray(y)
+    z = np.asarray(z)
+    if x.shape != y.shape or x.shape != z.shape:
+        raise ValueError("Shape of x, y, z must be identical.")
+
+    r = np.sqrt(x**2 + y**2 + z**2)
+    mask_r = r > 0.
+    theta = np.where(mask_r, np.arccos(z/r), 0.)
+    phi = np.arctan2(y, x)
+    phi = np.where(phi < 0., phi+TWOPI , phi)
+    phi = np.where(mask_r, phi, 0.)
+    return r, theta, phi
+
+def spherical_to_cartesian(r, theta, phi):
+    """Transform spherical to cartesian coordinates. 
+    """
+    r = np.asarray(r)
+    theta = np.asarray(theta)
+    phi = np.asarray(phi)
+    if r.shape != theta.shape or r.shape != phi.shape:
+        raise ValueError("Shape of r, theta, phi must be identical.")
+
+    sin_theta = np.sin(theta)
+    cos_theta = np.cos(theta)
+    sin_phi = np.sin(phi)
+    cos_phi = np.cos(phi)
+
+    x = r * sin_theta * cos_phi
+    y = r * sin_theta * sin_phi
+    z = r * cos_theta
+    return x, y, z
