@@ -1,6 +1,11 @@
 import numpy as np
-import h5py
-from tqdm import tqdm
+from progressbar import progressbar
+from mpi4py import MPI
+from .prior import Prior, ModelPrior
+from .move import Move, ModelMove
+from .state import State
+from .temp import Temperature
+from .result import Result
 
 class Sampler:
     """Parallel sampler class.
@@ -8,119 +13,98 @@ class Sampler:
     Parameters
     ----------
     lilelihood : Likelihood
-    priors : PriorDict
+    prior : Prior or ModelPrior
     move : Move
     out_filename : str
     temp_kwargs : dict
         settings transfer to Temperature
     """
-    def __init__(self, global_comm, 
-                 likelihood, priors, 
-                 move,
+    def __init__(self, 
+                 prior, likelihood, move,
+                 nwalker,
+                 ntemp,
                  outfile, 
-                 temp_kwargs=None):
+                 comm=None):
+        if isinstance(prior, Prior):
+            self.prior = ModelPrior({"": (1., prior)})
+        elif isinstance(prior, ModelPrior):
+            self.prior = prior
+        else:
+            raise TypeError("Unsupported type of prior.")
         self.likelihood = likelihood
-        self.global_comm = global_comm
-        self.priors = priors
-        self.move = move
+        self.nwalker = nwalker
+        if isinstance(move, Move):
+            self.move = ModelMove({"": move})
+        elif isinstance(move, dict):
+            self.move = ModelMove(move)
+        elif isinstance(move, tuple):
+            self.move = ModelMove(*move)
+        elif isinstance(move, ModelMove):
+            self.move = move
+        else:
+            raise TypeError("Unsupported type of move.") #TODO: compare "model_name" in prior and rj_move.
+        
+        self.comm = MPI.COMM_WORLD if comm is None else comm
         self.outfile = outfile
 
-        self.name = likelihood.name
-        self.comm = likelihood.comm
+        self.temp = Temperature(ntemp, self.comm)
+        self.result = Result(outfile, comm)
 
-    def draw_sample(self, sample0, nstep, thin):
+    def draw_sample(self, state0, nstep, thin):
         """Yield sample.
 
         Parameters
         ----------
-        sample0 : np.ndarray
+        state0 : State
         nstep: int
         thin : int
         """
         if thin < 1:
-            raise ValueError("thin must be greater than 0.")
+            raise ValueError("thin must be greater than 0.")    
+        state = state0
+        log_posterior = state.log_prior + self.temp.calc_temp_log_likelihood(state.log_likelihood)
 
-        sample = sample0
-        log_prior = self.priors.calc_logprob(sample)
-        log_likelihood = self.likelihood.calc_log_likelihood(sample)
-        log_posterior = log_prior + log_likelihood
+        step_iter = range(nstep)
+        if self.comm.Get_rank() == 0:
+            step_iter = progressbar(step_iter)
 
-        nstep_bar = range(nstep)
-        if self.global_comm.Get_rank() == 0:
-            nstep_bar = tqdm(nstep_bar)
-        for _ in nstep_bar:
+        for _ in step_iter:
             for _ in range(thin):
-                (sample, 
-                #  log_prior, log_likelihood, 
-                 log_posterior) = self.move.propose(sample, 
-                                                    log_posterior, 
-                                                    self.priors.calc_logprob,
-                                                    self.likelihood.calc_log_likelihood)
-            yield sample
-            # if self.global_comm.Get_rank() == 0: nstep_bar.refresh()
+                state, log_posterior = self.move.propose(state, 
+                                                        log_posterior,
+                                                        self.prior.calc_logprob,
+                                                        self.likelihood.calc_log_likelihood,
+                                                        self.temp.calc_temp_log_likelihood)
+                self.temp.swap(state.log_likelihood)
+            yield state
         
-    def run(self, sample0, nstep, nburn, thin):
+    def run(self, state0, nstep, nburn, thin):
         """Run sampler.
         
         Parameters
         ----------
-        sample0 : np.ndarray
+        state0 : np.ndarray or State
             Initial sample.
         nstep : int
         nburn : int
         thin : int
         savefile : str
         """
-        if nstep < 1:
-            raise ValueError("nstep must be greater than 0.")
+        if nstep < 0:
+            raise ValueError("nstep must be non-negative.")
+        if not isinstance(state0, State):
+            state0 = State(state0)
+        if state0.log_prior is None:
+            state0.log_prior = self.prior.calc_logprob(state0)
+        if state0.log_likelihood is None:
+            state0.log_likelihood = self.likelihood.calc_log_likelihood(state0)
 
-        # shape = (nstep,) + sample0.shape
-        h5file, sample_grp = self.create_hdf5_dset(nstep)
+        self.result.reset(nstep, self) 
 
-        for sample in self.draw_sample(sample0, nburn, 1):
+        for state in self.draw_sample(state0, nburn, 1):
             pass
-
-        for i, sample in enumerate(self.draw_sample(sample, nstep, thin)):
-            sample_grp[self.name][i] = sample
-
-        h5file.close()
-
-    def create_hdf5_dset(self, nstep):
-        """Create a .h5 file and construct the structure.
-
-        Parameters
-        ----------
-        """
-        names = self.global_comm.allgather(self.name)
-        maxdims = self.global_comm.allgather(self.priors.maxdim)
-        h5file = h5py.File(self.outfile, "w", driver="mpio", comm=self.global_comm)
-        sample_grp = h5file.create_group("sample")
-        for name, maxdim in zip(names, maxdims):
-            if name not in sample_grp:
-                sample_grp.create_dataset(name, shape=(nstep, maxdim), fillvalue=np.nan) #WARNING: support variant dimension.
-                # dset.attrs["parameters"] = self.priors.keys()
-        return h5file, sample_grp
-
-class SamplerChain:
-    """Gibbs sampling.
-    
-    Parameters
-    ----------
-    samplers : tuple
-        Tuple of sampler.
-    """
-    def __init__(self, samplers):
-        self.samplers = samplers
-
-    def draw_sample():
-        """"""
-
-    def run(self, sample0, nstep, nburn, thin, savefile):
-        """Run sampler.
-        
-        Parameters
-        ----------
-        sample0 : tuple
-            Initial state.
-        """
-        
+        try:
+            for i, state in enumerate(self.draw_sample(state, nstep, thin)):
+                file = self.result.save_step(i, self.temp.iwalker, self.temp.itemp, state)
+        finally:
+            self.result.close()

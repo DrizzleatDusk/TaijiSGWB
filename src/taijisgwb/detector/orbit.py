@@ -4,7 +4,7 @@ import h5py
 
 from .constants import L_ARM, MOSA_LABELS, SC_LABELS
 from ..constants import SQRT3, C, TWOPI, YRSID, AU
-from .data import SCDict
+from .data import SCDict, MOSADict
 
 class InterpolationOrbit:
     """Orbit from file.
@@ -23,9 +23,11 @@ class InterpolationOrbit:
                     [sc_position_sample['x'], sc_position_sample['y'], sc_position_sample['z']], 
                     axis=-1) 
             self.t_sample = h5file["tcb"]["t"][()]
-        self.ltt_interp = {mosa: interp1d(self.t_sample, self.ltt_sample[mosa], kind="cubic") 
+        self.ltt_interp = {mosa: interp1d(self.t_sample, 
+                                          self.ltt_sample[mosa], kind="cubic", fill_value="extrapolate") 
                            for mosa in MOSA_LABELS}
-        self.sc_position_interp = {sc: interp1d(self.t_sample, self.sc_position_sample[sc], axis=0, kind="cubic")
+        self.sc_position_interp = {sc: interp1d(self.t_sample, 
+                                                self.sc_position_sample[sc], axis=0, kind="cubic", fill_value="extrapolate")
                                    for sc in SC_LABELS}
 
 
@@ -38,7 +40,7 @@ class InterpolationOrbit:
             Time to evaluate at.
         """
         ans = {mosa: self.ltt_interp[mosa](t) for mosa in MOSA_LABELS}
-        return ans
+        return MOSADict(ans)
 
     def calc_sc_position(self, t):
         """Calculate position of SC.
@@ -48,8 +50,17 @@ class InterpolationOrbit:
 
     def calc_arm_vector(self, t):
         """Calculate arm vector."""
-        mosa_position = self.calc_sc_position(t).MOSA
-        ans = mosa_position - mosa_position.reverse
+        ans = self.calc_sc_position(t).MOSA
+        ltt = self.calc_ltt(t)
+        for mosa in MOSA_LABELS:
+            ans[mosa] = ans[mosa] - self.sc_position_interp[mosa[1]](t-ltt[mosa])
+        return ans
+
+    def calc_arm_uvector(self, t):
+        """Calculate unit arm vector."""
+        ans = self.calc_arm_vector(t)
+        for mosa in MOSA_LABELS:
+            ans[mosa] /= np.linalg.norm(ans[mosa], axis=-1, keepdims=True)
         return ans
 
 class EqualArmOrbit:

@@ -170,7 +170,7 @@ class SCDict(LabelDict):
         ans = {}
         for key in SC_LABELS:
             ans[key] = self[CYCLIC_RULE[key]]
-        return ans
+        return SCDict(ans)
 
         
     

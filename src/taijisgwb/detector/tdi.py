@@ -162,6 +162,9 @@ class TDI:
         ans = self.__str__().replace("\n", r"\\")
         ans = "$" + re.sub(r'D(\d+)', r'\\mathcal{D}_{\1}', ans) + "$"
         return ans
+    
+    def __getitem__(self, mosa):
+        return self.polynomials[mosa]
 
     @property
     def cyclic(self):

@@ -1,5 +1,3 @@
-import numpy as np
-
 class State:
     """State of sample.
     
@@ -8,9 +6,12 @@ class State:
     sample : array_like
     model_name : str
     """
-    def __init__(self, sample, model_name=None):
-       self.sample = sample
-       self.model_name = model_name
+    def __init__(self, params, log_prior=None, log_likelihood=None, model=None):
+       self.params = params
+       self.log_prior = log_prior
+       self.log_likelihood = log_likelihood
+       self.model = model
 
-    def swap(self, other):
-        ...
+    @property
+    def dim(self):
+        return self.params.size
