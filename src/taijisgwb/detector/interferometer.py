@@ -20,12 +20,12 @@ class Interferometer:
         # self.noise_psd = noise_psd
 
     def calc_noise_acc_corr_factor(self, f, t, tdi1, tdi2=None):
-        """Calculate transform factor of correlation induced by Acc noise of TDI channels.
+        """Calculate transform factor of correlation induced by ACC noise of TDI channels.
         
         Parameters
         ----------
-        f : np.array_like
-        t : np.array_like
+        f : array_like
+        t : array_like
         tdi1, tdi2 : TDI
         """
         ltt = self.orbit.calc_ltt(t)
@@ -44,8 +44,8 @@ class Interferometer:
 
         Parameters
         ----------
-        f : np.array_like
-        t : np.array_like
+        f : array_like
+        t : array_like
         tdi1, tdi2 : TDI
         """
         ltt = self.orbit.calc_ltt(t)
@@ -62,10 +62,10 @@ class Interferometer:
         
         Parameters
         ----------
-        longitude : float or array_like
-        latitude : float or array_like
-        f : float or array_like
-        t : float or array_like
+        longitude : array_like
+        latitude : array_like
+        f : array_like
+        t : array_like
         tdi : TDI
         """
         f = np.asarray(f)
@@ -92,18 +92,21 @@ class Interferometer:
             ans_c += tdi_factor[mosa][(...,)+(None,)*n_ndim] * rc
         return ans_p, ans_c
     
-    def calc_orf(self, f, t, tdi1, tdi2=None):
-        """Calculate ORF between TDI channels.
-
+    def calc_orf_pixel(self, f, t, nside, tdi1, tdi2=None):
+        """Calculate ORF under pixel basis.
+        
         Parameters
         ----------
-        f : float or np.ndarray
-        t : float or np.ndarray
-        tdi1, tdi2 : TDI
+        f : array_like
+            Frequency.
+        t : array_like
+            Time to evaluate at.
+        nsides : int
+        tdi1 : TDI
+        tdi2 : TDI or None.
         """
-        nside = 14
-        nsource = hlp.nside2npix(nside)
-        colatitude, longitude = hlp.pix2ang(nside=nside, ipix=np.arange(nsource))
+        npix = hlp.nside2npix(nside)
+        colatitude, longitude = hlp.pix2ang(nside=nside, ipix=np.arange(npix))
         latitude = PI_2 - colatitude
         rp1, rc1 = self.calc_gw_response(longitude, latitude, f, t, tdi1)
         if tdi2 is None:
@@ -111,6 +114,20 @@ class Interferometer:
         else:
             rp2, rc2 = self.calc_gw_response(longitude, latitude, f, t, tdi2)
             ans = (rp1 * np.conjugate(rp2) + rc1 * np.conjugate(rc2)) / 2.
+        return longitude, latitude, ans
+
+    def calc_orf(self, f, t, tdi1, tdi2=None, nside=14):
+        """Calculate ORF between TDI channels.
+
+        Parameters
+        ----------
+        f : array_like
+        t : array_like
+        tdi1 : TDI
+        tdi2 : TDI or None
+        nside : int
+        """
+        _, _, ans = self.calc_orf_pixel(f, t, nside, tdi1, tdi2)
         ans = np.mean(ans, axis=-1)
         return ans
     
@@ -192,8 +209,8 @@ def calc_oneway_response(longitude, latitude, f, ltt, vec_u, p_recv):
     
     Parameters
     ----------
-    longitude : float or array_like
-    latitude : float or array_like
+    longitude : array_like
+    latitude : array_like
     f : float or array_like
         Frequency
     ltt : float or array_like

@@ -1,4 +1,5 @@
 from collections import defaultdict
+import re
 import numpy as np
 
 from .constants import MOSA_LABELS, CYCLIC_RULE
@@ -18,6 +19,29 @@ class DelayPolynomial:
 
     def __repr__(self):
         return f"{self.polynomial}"
+
+    def __str__(self):
+        if len(self.polynomial) == 0:   return "0"
+        ans = ""
+        polynomial_sorted = sorted(self.polynomial, key=lambda x: len(x[1]))
+
+        coef, op = polynomial_sorted[0]
+        ans += _str_float(coef, len(op)==0)
+
+        for path in op:
+            ans += f"D{path}"
+
+        for coef, op in polynomial_sorted[1:]:
+            ans += " + " if coef > 0. else " - "
+            ans += _str_float(abs(coef), False)
+            for path in op:
+                ans += f"D{path}"
+        return ans
+    
+    def _repr_latex_(self):
+        ans = self.__str__()
+        ans = "$" + re.sub(r'D(\d+)', r'\\mathcal{D}_{\1}', ans) + "$"
+        return ans
 
     def __neg__(self):
         polynomial_new = []
@@ -127,6 +151,18 @@ class TDI:
     def __repr__(self):
         return f"{self.polynomials}"
     
+    def __str__(self):
+        ans = ""
+        for mosa in MOSA_LABELS:
+            ans += mosa + ": "
+            ans += self.polynomials[mosa].__str__() + "\n"
+        return ans
+    
+    def _repr_latex_(self):
+        ans = self.__str__().replace("\n", r"\\")
+        ans = "$" + re.sub(r'D(\d+)', r'\\mathcal{D}_{\1}', ans) + "$"
+        return ans
+
     @property
     def cyclic(self):
         polynomials_new = {}
@@ -233,7 +269,22 @@ def _replace_list(lst, rule):
     """
     return [_replace_string(s, rule) for s in lst]
 
-
+def _str_float(x, print_unity=True):
+    """String of the float value.
+    
+    Parameters
+    ----------
+    x : float
+    """
+    if x.is_integer():
+        x = int(x)
+        if abs(x) == 1 and not print_unity:
+            ans = "" if x == 1 else "-"
+        else:
+            ans = f"{x}"
+    else:
+        ans = f"{x:.3f}"
+    return ans
 
 tdi_X2 = TDI(
     {
