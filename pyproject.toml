@@ -11,7 +11,7 @@ authors = [
 description = "Taiji data challenge 2: SGWB."
 readme = "README.md"
 license = "GPL-3.0-or-later"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.26",
     "scipy>=1.13",
@@ -26,9 +26,6 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Operating System :: OS Independent",
 ]
-
-[project.optional-dependencies]
-sampler = ["eryn"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/taijisgwb"]

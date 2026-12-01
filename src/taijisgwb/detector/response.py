@@ -4,10 +4,16 @@ from scipy.interpolate import interp1d
 from .constants import SC_LABELS, LMOSA_LABELS, MOSA_LABELS
 from ..constants import PI_2, PI, TWOPI, C
 from ..utils import calc_sphere_frame
-from .tdi import TDI
+from .tdi import TDI, calc_delayop_factor
 
 class Response:
-    """Basic TDI reponse to GW signal."""
+    """Basic TDI reponse to GW signal.
+    
+    Parameters
+    ----------
+    orbit : Orbit
+    tdis : list of TDI
+    """
     def __init__(self, orbit, tdis):
         self.orbit = orbit
 
@@ -24,6 +30,44 @@ class Response:
             self.tdis = [ensure_tdi(tdi) for tdi in tdis]
 
         self.nchannel = len(self.tdis)
+
+class NoiseResponse(Response):
+    """TDI PSD of instrumental noise.
+    
+    Parameters
+    ----------
+    ifo_psd : InterferometerNoisePSD
+    t : np.ndarray or float
+    """
+    def __init__(self, orbit, tdis, ifo_psd, f, t):
+        super().__init__(orbit, tdis)
+        self.ifo_psd = ifo_psd
+        self._f = f
+        self._t = t
+        ltt = self.orbit.calc_ltt(t)
+        self.delay_factor = calc_delayop_factor(f, ltt)
+        self.polyop_factors = [tdi.calc_polyop_factor(f, ltt) for tdi in self.tdis]
+
+    @property
+    def acc_factor(self):
+        factor =  [polyop_factor + polyop_factor.reverse * self.delayop_factor.reverse
+                   for polyop_factor in self.polyop_factors]
+        return factor
+
+    def calc_acc_corr_factor(self):
+        ...
+
+    @property
+    def ro_factor(self):
+        return self.polyop_factors
+
+    def calc_ro_corr_factor(self):
+        ...
+
+class SGWBResponse(Response):
+    """TDI PSD of SGWB."""
+    def __init__(self, orbit, tdis):
+        super().__init__(orbit, tdis)
 
 class GBFastResponse(Response):
     """TDI response to GB waveform."""

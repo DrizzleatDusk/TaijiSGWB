@@ -1,3 +1,0 @@
-# Global Fitting Model
-
-placeholder
